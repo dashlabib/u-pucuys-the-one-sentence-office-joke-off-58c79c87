@@ -10,6 +10,10 @@ Usage:
     MAKEFUN_OUTPUT_DIR=./output python3 main.py
     python3 main.py --check    # validate, write to a temp dir, verify, print PASS
     python3 main.py --twice    # write twice, confirm byte-identical output
+
+Before writing anything, main() runs a runtime self-check on the joke
+(exactly one sentence, 1-199 chars, UTF-8, no trailing newline) and exits
+non-zero with a clear error if the gate ever fails.
 """
 
 import argparse
@@ -60,6 +64,27 @@ def validate(text: str) -> None:
     text.encode("utf-8")
 
 
+def self_check() -> bytes:
+    """Runtime gate: validate JOKE and return its exact UTF-8 bytes.
+
+    Checks exactly one sentence, 1-199 characters, valid UTF-8 and no
+    trailing newline, before any file is written. Raises ValueError with a
+    clear message if the joke ever violates the gate.
+    """
+    validate(JOKE)
+    data = JOKE.encode("utf-8")
+    if len(data) == 0:
+        raise ValueError("self-check failed: joke encodes to zero bytes")
+    if data.endswith(b"\n"):
+        raise ValueError("self-check failed: joke must not end with a newline")
+    if len(JOKE) < 1 or len(JOKE) > MAX_CHARS:
+        raise ValueError(
+            f"self-check failed: joke is {len(JOKE)} characters, "
+            f"must be 1-{MAX_CHARS}"
+        )
+    return data
+
+
 def output_path() -> Path:
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR") or "/output"
     return Path(out_dir) / "entry.txt"
@@ -91,6 +116,14 @@ def main(argv: list[str] | None = None) -> int:
         help="write twice and confirm byte-identical output",
     )
     args = parser.parse_args(argv)
+
+    # Runtime self-check first: never write anything if the joke violates
+    # the gate. A failure is a clean non-zero exit with a clear error.
+    try:
+        self_check()
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
     if args.check:
         with tempfile.TemporaryDirectory() as tmp:
